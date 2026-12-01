@@ -39,6 +39,7 @@ try:
         unique_upload_path,
         validate_job_id,
     )
+    from src import tabicl_learner
     from src.input_validation import (
         REPLICATION_UNITS,
         assess_replication_from_feature_table,
@@ -62,6 +63,7 @@ except ModuleNotFoundError:  # Direct ``python gui/app.py`` execution.
         unique_upload_path,
         validate_job_id,
     )
+    from src import tabicl_learner
     from src.input_validation import (
         REPLICATION_UNITS,
         assess_replication_from_feature_table,
@@ -169,6 +171,7 @@ def default_config() -> dict[str, object]:
         "correlation_threshold": 0.8,
         "all_learners": False,
         "learner": "rf",
+        "tabicl_available": tabicl_learner.runtime_available(),
         "replication_unit": "",
         "threshold_method": "otsu",
         "segmentation_approach": "automatic",
@@ -403,8 +406,16 @@ def validate_config(raw: dict) -> dict:
             raise ValueError("Upload images before running segmentation and QC")
 
     learner = str(config.get("learner", "rf"))
-    if learner not in {"rf", "dummy", "decisiontree", "logistic", "xgb", "gridsearch"}:
+    if learner not in {"rf", "dummy", "decisiontree", "logistic", "xgb", "gridsearch", tabicl_learner.LEARNER}:
         raise ValueError("Choose a supported learner")
+    if (
+        learner == tabicl_learner.LEARNER
+        and workflow in {"train", "full"}
+        and not config.get("all_learners")
+        and not segmentation["qc_only"]
+        and not tabicl_learner.runtime_available()
+    ):
+        raise ValueError("TabICLv2 requires the TabICL CPU runtime. Use the standard MicroICS Docker image.")
 
     feature_file = uploaded_feature_path(paths, config.get("feature_file"))
     additional_file = uploaded_feature_path(paths, config.get("additional_feature_file"))

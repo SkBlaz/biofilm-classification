@@ -112,10 +112,12 @@ def unique_upload_path(directory: Path, filename: str) -> Path:
 
 def execution_environment(config: dict) -> dict[str, str]:
     environment = os.environ.copy()
+    environment.setdefault("MPLCONFIGDIR", str(Path(config["inference_work_dir"]).parent / "matplotlib"))
     environment.update(
         {
             "PYTHONPATH": os.pathsep.join((str(ROOT), str(SRC_DIR))),
             "MPLBACKEND": "Agg",
+            "MICROICS_DATA_ROOT": str(DATA_ROOT),
             "IMAGINE_IMAGES": config["training_images"],
             "IMAGINE_RESULTS": config["results_dir"],
             "IMAGINE_INFERENCE_INPUTS": config["inference_images"],

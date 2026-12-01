@@ -198,7 +198,7 @@ document.querySelectorAll('input[name="workflow"]').forEach((input) => input.add
   setWorkflow(event.target.value);
 }));
 
-const LEARNER_LABELS = { rf: 'Random Forest', dummy: 'Majority baseline', decisiontree: 'Decision tree', logistic: 'Logistic regression', xgb: 'XGBoost', gridsearch: 'KNN grid search' };
+const LEARNER_LABELS = { rf: 'Random Forest', dummy: 'Majority baseline', decisiontree: 'Decision tree', logistic: 'Logistic regression', xgb: 'XGBoost', gridsearch: 'KNN grid search', tabicl: 'TabICLv2 (CPU)' };
 
 function formatJobTimestamp(isoString) {
   if (!isoString) return 'unknown time';
@@ -275,6 +275,7 @@ async function loadDefaults() {
   document.querySelector('#voxelSizeX').value = config.voxel_size_x;
   document.querySelector('#voxelSizeY').value = config.voxel_size_y;
   document.querySelector('#voxelSizeZ').value = config.voxel_size_z;
+  document.querySelector('#learner option[value="tabicl"]').disabled = !config.tabicl_available;
   document.querySelector('#learner').value = config.learner;
   document.querySelector('#replicationUnit').value = config.replication_unit || '';
   document.querySelector('#thresholdMethod').value = config.threshold_method;

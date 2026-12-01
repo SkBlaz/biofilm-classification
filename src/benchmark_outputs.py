@@ -21,6 +21,7 @@ MODEL_DISPLAY_NAMES = {
     "gridsearch": "KNN grid search",
     "logistic": "Logistic regression",
     "rf": "Random forest",
+    "tabicl": "TabICLv2 (CPU)",
     "xgb": "XGBoost",
 }
 
