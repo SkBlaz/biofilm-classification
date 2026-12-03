@@ -180,10 +180,12 @@ Feature spreadsheets use one row per image: `sampleName`, `label` for training, 
 
 ### TabICLv2 (CPU)
 
-In **Train models** or **All together**, select **One learner → TabICLv2 (CPU)**. It accepts the same feature tables as the other learners, including numeric measurements generated from your images and uploaded measurements. Set the **Unit of replication** as you would for other learners. TabICLv2 reports one cross-validation run using all feature columns. The benchmark and prediction files appear in the usual results folders.
+In **Train models** or **All together**, select **One learner → TabICLv2 (CPU)** or choose **All learners** to compare it with the other learners on the same cross-validation folds. It accepts generated or uploaded feature tables. Both modes report TabICLv2 scores in `classification_all.tsv` and `classification_no_counts_features.tsv` when the corresponding feature set has columns. Select **Include SVD comparisons for TabICLv2** to also evaluate the applicable dimensionality reductions. This adds CPU time. The saved TabICLv2 model uses all input columns. The top-N ablation plot reports a Random Forest benchmark.
 
-The standard Docker image includes the CPU runtime. The first run downloads about 110 MB of pretrained weights and checks their SHA-256 digest. Allow internet access for the first run. The verified checkpoint is cached under `/data/cache/tabicl` and reused for later jobs. A custom build can omit TabICLv2 with `--build-arg MICROICS_WITH_TABICL=0`.
+**Top features** sets the number of ranked feature-value boxplots in the training report (default 10). When running `feature_ranking_lite.py` directly, use `--top-features N`. The shell pipeline uses its existing top-features positional argument.
+
+The standard Docker image includes the CPU runtime. The first run downloads about 110 MB of pretrained weights and checks their SHA-256 digest. Allow internet access for the first run. The verified checkpoint is cached under `/data/cache/tabicl` and reused for later jobs. A custom build can omit TabICLv2 with `--build-arg MICROICS_WITH_TABICL=0`. In **All learners**, a missing runtime or unavailable checkpoint is reported in the job log and the other learners continue.
 
 In **Inference**, select the saved training job and upload a compatible table. Models trained on images can also use images and the saved feature-generation settings. TabICLv2 writes predictions and class probabilities. Automatic SHAP is available for the standard learners. TabICLv2 model exports contain the numeric reference rows and labels needed for inference, so treat downloaded model files and result ZIPs as training data when sharing them.
 
-CLI users can select the same learner with `--learner tabicl`. A native Python installation requires `tabicl==2.2.0` and PyTorch. The download and cache handling are automatic there as well.
+CLI users can use `--learner tabicl` or `--all_learners`, with optional `--tabicl-svd`. A native Python installation requires `tabicl==2.2.0` and PyTorch. The download and cache handling are automatic there as well.

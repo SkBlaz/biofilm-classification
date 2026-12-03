@@ -228,6 +228,8 @@ def build_execution_steps(config: dict) -> list[ExecutionStep]:
             "--fout",
             str(results / "ranking.out"),
             "--save_models",
+            "--top-features",
+            top_features,
             "--learner",
             config["learner"],
             "--correlation-threshold",
@@ -237,6 +239,8 @@ def build_execution_steps(config: dict) -> list[ExecutionStep]:
             learner_args.extend(["--replication_unit", config["replication_unit"]])
         if config["all_learners"]:
             learner_args.append("--all_learners")
+        if config.get("tabicl_svd"):
+            learner_args.append("--tabicl-svd")
         steps.append(ExecutionStep("models", "Train and benchmark models", (tuple(learner_args),)))
         steps.append(
             ExecutionStep(

@@ -395,14 +395,27 @@ class TestDirectExecution(unittest.TestCase):
         with temporary_jobs_root():
             paths = create_job()
             (paths.feature_files / "training.tsv").write_bytes(training_table())
-            config = validate_config({"workflow": "train", "job_id": paths.job_id, "feature_file": "training.tsv"})
+            config = validate_config(
+                {
+                    "workflow": "train",
+                    "job_id": paths.job_id,
+                    "feature_file": "training.tsv",
+                    "top_features": 12,
+                    "tabicl_svd": True,
+                    "all_learners": True,
+                }
+            )
 
             steps = build_execution_steps(config)
 
             self.assertEqual([step.step_id for step in steps], ["models", "reports"])
-            self.assertIn("feature_ranking_lite.py", " ".join(steps[0].commands[0]))
-            self.assertIn("--save_models", steps[0].commands[0])
-            self.assertNotIn("--replication_unit", steps[0].commands[0])
+            command = steps[0].commands[0]
+            self.assertIn("feature_ranking_lite.py", " ".join(command))
+            self.assertIn("--save_models", command)
+            self.assertIn("--all_learners", command)
+            self.assertIn("--tabicl-svd", command)
+            self.assertEqual(command[command.index("--top-features") + 1], "12")
+            self.assertNotIn("--replication_unit", command)
 
     def test_full_plan_validates_generated_features_without_grouped_cv_options(self):
         with temporary_jobs_root():

@@ -21,11 +21,11 @@ import pandas as pd
 try:
     from input_validation import read_feature_table, validate_feature_table, write_json_report
     from tabicl_learner import LEARNER as TABICL
-    from tabicl_learner import numeric_features
+    from tabicl_learner import fill_missing, numeric_features
 except ImportError:  # Package import from the repository root.
     from .input_validation import read_feature_table, validate_feature_table, write_json_report
     from .tabicl_learner import LEARNER as TABICL
-    from .tabicl_learner import numeric_features
+    from .tabicl_learner import fill_missing, numeric_features
 
 try:
     import shap
@@ -318,7 +318,7 @@ def run_inference(models, metadata, features_file, output_dir, generate_explanat
                 logger.info(f"Final feature shape for {model_name}: {X.shape}")
 
             if tabicl:
-                X_values = numeric_features(X).to_numpy(dtype=np.float32)
+                X_values = fill_missing(numeric_features(X))
             else:
                 # Handle NaN and infinity values before converting to numpy array (same as during training)
                 # Following the same pattern as in feature_ranking_lite.py

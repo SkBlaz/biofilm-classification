@@ -29,6 +29,7 @@ OUTPUT_RESULTS_FOLDER="${IMAGINE_RESULTS:-/imagine/results}"
 
 # Check for optional --all_learners flag in any position after the required parameters
 ALL_LEARNERS_FLAG=""
+TABICL_SVD_ARGS=()
 UNLABELLED_FLAG=""
 REPLICATION_UNIT="${IMAGINE_REPLICATION_UNIT:-}"
 LEARNER="${IMAGINE_LEARNER:-rf}"
@@ -37,6 +38,9 @@ for arg in "$@"; do
     if [ "$arg" = "--all_learners" ]; then
         ALL_LEARNERS_FLAG="--all_learners"
         echo "All learners flag enabled - will use all machine learning algorithms"
+    fi
+    if [ "$arg" = "--tabicl-svd" ]; then
+        TABICL_SVD_ARGS=(--tabicl-svd)
     fi
     if [ "$arg" = "--unlabelled" ] || [ "$arg" = "--unlabeled" ]; then
         UNLABELLED_FLAG="--unlabelled"
@@ -277,7 +281,7 @@ if [ $LEARNING_TASK = "learning_benchmark" ]; then
 	mkdir -p "${RESULTS_FOLDER_VISUALIZATIONS}" "${OUTPUT_RESULTS_FOLDER}/validation"
 	run_step "validate training features" python validate_inputs.py --images "${INPUT_IMAGE_FOLDER}" --features "${RESULTS_CREATE_DF}" "${REPLICATION_ARGS[@]}" ${NESTED_CV_FLAG} --output "${OUTPUT_RESULTS_FOLDER}/validation/feature_validation.json"
 	# calculating feature rankings + intermediary frames etc.
-	run_step "run learning benchmark" python feature_ranking_lite.py --parallelism "${INPUT_PARALLELISM}" --files "${RESULTS_CREATE_DF}" --fout "${RESULTS_RANKING_FILE}" "${REPLICATION_ARGS[@]}" --learner "${LEARNER}" --correlation-threshold "${CORRELATION_THRESHOLD}" ${ALL_LEARNERS_FLAG}
+	run_step "run learning benchmark" python feature_ranking_lite.py --parallelism "${INPUT_PARALLELISM}" --files "${RESULTS_CREATE_DF}" --fout "${RESULTS_RANKING_FILE}" "${REPLICATION_ARGS[@]}" --learner "${LEARNER}" --correlation-threshold "${CORRELATION_THRESHOLD}" --top-features "${INPUT_NB_VISUALIZATION_FEATURES}" "${TABICL_SVD_ARGS[@]}" ${ALL_LEARNERS_FLAG}
 	run_step "visualize benchmark results" python visualize_benchmark.py
 fi
 
@@ -292,7 +296,7 @@ if [ $LEARNING_TASK = "learning_benchmark_save_models" ]; then
 	mkdir -p "${RESULTS_FOLDER_VISUALIZATIONS}" "${OUTPUT_RESULTS_FOLDER}/validation"
 	run_step "validate training features" python validate_inputs.py --images "${INPUT_IMAGE_FOLDER}" --features "${RESULTS_CREATE_DF}" "${REPLICATION_ARGS[@]}" ${NESTED_CV_FLAG} --output "${OUTPUT_RESULTS_FOLDER}/validation/feature_validation.json"
 	# calculating feature rankings + intermediary frames etc. + save models for inference
-	run_step "run learning benchmark and save models" python feature_ranking_lite.py --parallelism "${INPUT_PARALLELISM}" --files "${RESULTS_CREATE_DF}" --fout "${RESULTS_RANKING_FILE}" --save_models "${REPLICATION_ARGS[@]}" --learner "${LEARNER}" --correlation-threshold "${CORRELATION_THRESHOLD}" ${ALL_LEARNERS_FLAG}
+	run_step "run learning benchmark and save models" python feature_ranking_lite.py --parallelism "${INPUT_PARALLELISM}" --files "${RESULTS_CREATE_DF}" --fout "${RESULTS_RANKING_FILE}" --save_models "${REPLICATION_ARGS[@]}" --learner "${LEARNER}" --correlation-threshold "${CORRELATION_THRESHOLD}" --top-features "${INPUT_NB_VISUALIZATION_FEATURES}" "${TABICL_SVD_ARGS[@]}" ${ALL_LEARNERS_FLAG}
 	run_step "visualize benchmark results" python visualize_benchmark.py
 fi
 

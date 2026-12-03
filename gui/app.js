@@ -169,7 +169,9 @@ copyLogButton.addEventListener('click', (event) => {
 });
 
 function setWorkflow(workflow) {
-  document.querySelector('#correlationField').classList.toggle('hidden', !['train', 'full'].includes(workflow));
+  const trainsModels = ['train', 'full'].includes(workflow);
+  document.querySelector('#correlationField').classList.toggle('hidden', !trainsModels);
+  document.querySelector('#topFeaturesField').classList.toggle('hidden', !trainsModels);
   document.querySelectorAll('.workflow-option').forEach((option) => option.classList.toggle('active', option.dataset.workflow === workflow));
   document.querySelector('#trainingImagesField').classList.toggle('hidden', !['features_labelled', 'full'].includes(workflow));
   document.querySelector('#inferenceImagesField').classList.toggle('hidden', !['features_unlabelled', 'inference', 'full'].includes(workflow));
@@ -277,6 +279,9 @@ async function loadDefaults() {
   document.querySelector('#voxelSizeZ').value = config.voxel_size_z;
   document.querySelector('#learner option[value="tabicl"]').disabled = !config.tabicl_available;
   document.querySelector('#learner').value = config.learner;
+  document.querySelector('#tabiclSvd').checked = config.tabicl_svd;
+  document.querySelector('#allLearnersSummary').textContent = config.tabicl_available ? 'Includes TabICLv2 (CPU)' : 'TabICLv2 runtime unavailable';
+  syncLearnerMode();
   document.querySelector('#replicationUnit').value = config.replication_unit || '';
   document.querySelector('#thresholdMethod').value = config.threshold_method;
   document.querySelector('#segmentationApproach').value = config.segmentation_approach || 'automatic';
@@ -415,6 +420,7 @@ function configFromForm() {
     minimum_object_area_um2: decimalValue('minimumObjectArea'),
     minimum_object_volume_um3: decimalValue('minimumObjectVolume'),
     all_learners: document.querySelector('input[name="learner_mode"]:checked').value === 'all',
+    tabicl_svd: !document.querySelector('#tabiclSvd').disabled && document.querySelector('#tabiclSvd').checked,
     learner: value('learner'),
   };
 }
@@ -722,12 +728,18 @@ document.querySelector('#refreshButton').addEventListener('click', () => poll(tr
 
 function syncLearnerMode() {
   const mode = document.querySelector('input[name="learner_mode"]:checked').value;
-  document.querySelector('#learner').disabled = mode === 'all';
+  const learner = document.querySelector('#learner');
+  learner.disabled = mode === 'all';
+  const tabiclEnabled = !learner.querySelector('option[value="tabicl"]').disabled && (mode === 'all' || learner.value === 'tabicl');
+  document.querySelector('#tabiclSvdField').classList.toggle('hidden', !tabiclEnabled);
+  document.querySelector('#tabiclSvd').disabled = !tabiclEnabled;
   document.querySelectorAll('.learner-option').forEach((option) => option.classList.toggle('active', option.dataset.learnerMode === mode));
 }
 document.querySelectorAll('input[name="learner_mode"]').forEach((input) => input.addEventListener('change', () => {
   syncLearnerMode();
 }));
+
+document.querySelector('#learner').addEventListener('change', syncLearnerMode);
 
 function closeHelpModal() { helpModal.classList.add('hidden'); }
 document.querySelectorAll('[data-help-title]').forEach((button) => button.addEventListener('click', () => {

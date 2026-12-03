@@ -28,14 +28,14 @@ try:
     from feature_taxonomy import is_threshold_derived_feature
     from input_validation import METADATA_COLUMNS, read_feature_table
     from tabicl_learner import LEARNER as TABICL
-    from tabicl_learner import MISSING_VALUE, MicroICSTabICL, numeric_features, verified_checkpoint
+    from tabicl_learner import MISSING_VALUE, MicroICSTabICL, fill_missing, numeric_features, verified_checkpoint
 except ImportError:  # Package import from the repository root.
     from .benchmark_outputs import write_confusion_matrices, write_feature_boxplots, write_feature_correlation
     from .cv_planning import get_adaptive_cv
     from .feature_taxonomy import is_threshold_derived_feature
     from .input_validation import METADATA_COLUMNS, read_feature_table
     from .tabicl_learner import LEARNER as TABICL
-    from .tabicl_learner import MISSING_VALUE, MicroICSTabICL, numeric_features, verified_checkpoint
+    from .tabicl_learner import MISSING_VALUE, MicroICSTabICL, fill_missing, numeric_features, verified_checkpoint
 
 warnings.simplefilter(action="ignore", category=DataConversionWarning)
 
@@ -262,7 +262,7 @@ class ForestRanking(Ranking):
         return dict(zip(xs.columns, self.model.feature_importances_))
 
 
-def load_data(path_to_data: str, *, fixed_missing=False):
+def load_data(path_to_data: str, *, fixed_missing=False, write_intermediate=True):
     """
     Loads the data into pandas dataframe, replaces nans and infinities
     with something negative and (max of finite) + something, respectively.
@@ -303,7 +303,8 @@ def load_data(path_to_data: str, *, fixed_missing=False):
     # fil['label'] = 'first'
     # fil['noPos'] = 'first'
     # data = data.groupby('noPos').agg(fil)
-    data.to_csv(path_to_data + "intermediary_aggregated.tsv", sep="\t")
+    if write_intermediate:
+        data.to_csv(path_to_data + "intermediary_aggregated.tsv", sep="\t")
     return data.drop(["noPos"], axis=1)
 
 
@@ -428,8 +429,14 @@ def do_classification_simple(
     learner="rf",
     progress_phase_index=2,
     progress_phase_total=5,
+    tabicl_features=None,
+    tabicl_svd=False,
 ):
     tabicl_only = learner == TABICL and not all_learners
+    if tabicl_only:
+        tabicl_features = X
+    tabicl_columns = tabicl_features.columns if tabicl_features is not None else None
+    tabicl_values = fill_missing(tabicl_features) if tabicl_features is not None else None
     all_cols = X.columns
     sample_names = X.index.astype(str).tolist()
     thr_indices = np.asarray([enx for enx, column in enumerate(all_cols) if is_threshold_derived_feature(column)])
@@ -512,8 +519,11 @@ def do_classification_simple(
         models = {learner: learner_models[learner]}
 
     # Add autogluon model only if available
-    if AUTOGLUON_AVAILABLE:
+    if AUTOGLUON_AVAILABLE and not tabicl_only:
         models["autogluon"] = TabularPredictor(label="label")
+
+    if all_learners and tabicl_values is not None:
+        models[TABICL] = MicroICSTabICL(threads=2 if search_jobs == -1 else min(search_jobs, 2))
 
     outputs = []
     # Handle case where path_to_data has no directory separator
@@ -523,8 +533,8 @@ def do_classification_simple(
     else:
         base_dir = "."  # Current directory if no path is specified
     partial_dir = base_dir + "/partial/"
-    if tabicl_only:
-        data_hash = joblib.hash((all_cols.tolist(), sample_names, X, y))
+    if TABICL in models:
+        data_hash = joblib.hash((all_cols.tolist(), sample_names, X, y, tabicl_columns.tolist(), tabicl_values))
         partial_dir = os.path.join(base_dir, f"partial_tabicl_{data_hash}")
     if not os.path.isdir(partial_dir):
         os.mkdir(partial_dir)
@@ -544,10 +554,20 @@ def do_classification_simple(
     configurations = benchmark_configurations(runtime_config["n_components"], X.shape[1], len(thr_indices))
     repetitions = runtime_config["repetitions"]
     if tabicl_only:
-        configurations = [("all", True, "all_columns")]
         repetitions = 1
-    evaluation_total = repetitions * len(configurations) * outer_n_splits * len(models)
-    final_model_total = len(models) if save_models else 0
+    configuration_models = {}
+    for configuration in configurations:
+        components, threshold_features, _ = configuration
+        selected = {name: model for name, model in models.items() if name != TABICL}
+        if TABICL in models and threshold_features and (components == "all" or (tabicl_svd and components <= tabicl_values.shape[1])):
+            selected[TABICL] = models[TABICL]
+        if selected:
+            configuration_models[configuration] = selected
+    evaluation_total = repetitions * outer_n_splits * sum(map(len, configuration_models.values()))
+    saved_models = set(models) if save_models else set()
+    if filter_mode != "all":
+        saved_models.discard(TABICL)
+    final_model_total = len(saved_models)
     progress_total = evaluation_total + final_model_total
     progress_completed = 0
     phase_label = "Benchmark all features" if filter_mode == "all" else "Benchmark without count features"
@@ -561,22 +581,24 @@ def do_classification_simple(
     )
 
     for repetition in range(repetitions):
-        for desc_components, thr_features, component_setting in configurations:
+        for (desc_components, thr_features, component_setting), selected_models in configuration_models.items():
             split_iterator = iter(skf) if groups is not None else skf.split(X, y)
             for i, (train_index, test_index) in enumerate(split_iterator):
                 x_train = X[train_index]
                 x_test = X[test_index]
                 y_train = y[train_index]
                 y_test = y[test_index]
-                x_train_model, x_test_model, svd_transformer, effective_components = prepare_fold_features(
-                    x_train,
-                    x_test,
-                    desc_components,
-                    thr_features,
-                    thr_indices,
-                )
+                if not tabicl_only:
+                    standard_fold = prepare_fold_features(x_train, x_test, desc_components, thr_features, thr_indices)
+                if TABICL in selected_models:
+                    tabicl_fold = prepare_fold_features(
+                        tabicl_values[train_index], tabicl_values[test_index], desc_components, True, thr_indices
+                    )
 
-                for model_name, model in models.items():
+                for model_name, model in selected_models.items():
+                    x_train_model, x_test_model, svd_transformer, effective_components = (
+                        tabicl_fold if model_name == TABICL else standard_fold
+                    )
                     partial_path = partial_evaluation_path(
                         partial_dir,
                         filter_mode,
@@ -602,7 +624,7 @@ def do_classification_simple(
                         if len(output) == 10:
                             output.append(component_setting)
                         outputs.append(output)
-                        if save_models:
+                        if model_name in saved_models:
                             cv_results.append(
                                 {
                                     "model_name": model_name,
@@ -723,7 +745,7 @@ def do_classification_simple(
                         continue
 
                     # Store CV results for later use in final model training
-                    if save_models:
+                    if model_name in saved_models:
                         cv_results.append(
                             {
                                 "model_name": model_name,
@@ -852,7 +874,7 @@ def do_classification_simple(
             )
 
             # Prepare data using the same logic from CV
-            X_final = X.copy()
+            X_final = tabicl_values.copy() if model_name == TABICL else X.copy()
             if not config["thr_features"] and config["n_components"] == "all" and len(thr_indices) > 0:
                 X_final = X_final[:, thr_indices]
 
@@ -964,13 +986,13 @@ def do_classification_simple(
 
                     # Save metadata
                     metadata = {
-                        "feature_names": list(all_cols),
+                        "feature_names": list(tabicl_columns if model_name == TABICL else all_cols),
                         "strict_feature_columns": True,
                         "replication_unit": replication_unit or "stratified",
                         "target_mapping": catmap,
                         "n_components": config["n_components"],
                         "thr_features": config["thr_features"],
-                        "thr_indices": thr_indices.tolist() if len(thr_indices) > 0 else [],
+                        "thr_indices": [] if model_name == TABICL else thr_indices.tolist(),
                         "filter_mode": filter_mode,
                         "model_name": model_name,
                         "cv_accuracy": config["accuracy"],
@@ -995,7 +1017,7 @@ def do_classification_simple(
                     logger.info(f"Saved metadata for final model {model_name} to {metadata_path}")
 
                 except Exception as e:
-                    if tabicl_only:
+                    if model_name == TABICL:
                         raise
                     logger.error(f"Failed to train final model {model_name}: {e}")
                 progress_completed += 1
@@ -1086,8 +1108,9 @@ def do_classification_rfe(xs, y, path_to_data, tagname="all", replication_unit=N
     print(dfx_out)
 
 
-if __name__ == "__main__":
-    # let's turn this beast into a command-line puppy.
+def main(argv=None):
+    global PARALLELISM
+
     parser = argparse.ArgumentParser(formatter_class=argparse.ArgumentDefaultsHelpFormatter)
     parser.add_argument(
         "--files",
@@ -1138,8 +1161,11 @@ if __name__ == "__main__":
         help="Absolute correlation threshold used to group redundant top features",
     )
 
+    parser.add_argument("--top-features", type=int, default=10, help="Number of ranked feature-value boxplots")
+    parser.add_argument("--tabicl-svd", action="store_true", help="Include SVD comparisons for TabICLv2")
+
     try:
-        arguments = parser.parse_args()
+        arguments = parser.parse_args(argv)
     except SystemExit:
         parser.print_help()
         exit(999)
@@ -1147,19 +1173,32 @@ if __name__ == "__main__":
     PARALLELISM = int(arguments.parallelism)
     if not 0 < arguments.correlation_threshold <= 1:
         parser.error("--correlation-threshold must be between 0 and 1")
+    if not 1 <= arguments.top_features <= 500:
+        parser.error("--top-features must be between 1 and 500")
     save_models = arguments.save_models
     all_learners = arguments.all_learners
     tabicl_only = arguments.learner == TABICL and not all_learners
-    if tabicl_only:
-        verified_checkpoint()
-    total_phases = 3 if tabicl_only else 5
+    include_tabicl = tabicl_only or all_learners
+    if include_tabicl:
+        try:
+            verified_checkpoint()
+        except (OSError, RuntimeError, ValueError) as exc:
+            if tabicl_only:
+                raise
+            logger.warning("Skipping TabICLv2 in All learners: %s", exc)
+            include_tabicl = False
+        else:
+            logger.info("Including TabICLv2 in the learning benchmark")
+    total_phases = 4 if tabicl_only else 5
 
     files = [base_file[: base_file.rfind(".")] + appendix + ".tsv" for base_file in arguments.files for appendix in [""]]
-    # for every file, compute feature ranking and accuracy
-    simple_classif = True
     for file in files:
         logger.info(f"Processing {file}")
         data = load_data(file, fixed_missing=tabicl_only)
+        tabicl_features = None
+        if include_tabicl and all_learners:
+            named_data = load_data(file, fixed_missing=True, write_intermediate=False)
+            tabicl_features = named_data.loc[data.index].drop(columns="label")
         ranking_steps = 1 if tabicl_only else 2
         if not tabicl_only:
             data = data.assign(date=[name.split("--")[0] for name in data.index])
@@ -1184,12 +1223,18 @@ if __name__ == "__main__":
             learner=arguments.learner,
             progress_phase_index=2,
             progress_phase_total=total_phases,
+            tabicl_features=tabicl_features,
+            tabicl_svd=arguments.tabicl_svd,
         )
 
-        if not tabicl_only:
-            xs_cols = [x for x in xs.columns.tolist() if "counts" not in x]
-            xs_no_counts = xs[xs_cols]
-
+        xs_no_counts = xs.loc[:, ["counts" not in column for column in xs]]
+        tabicl_no_counts = None
+        if tabicl_features is not None:
+            tabicl_no_counts = tabicl_features.loc[:, ["counts" not in column for column in tabicl_features]]
+            if tabicl_no_counts.shape[1] == 0:
+                tabicl_no_counts = None
+                logger.warning("Skipping TabICLv2 without count features: no feature columns remain")
+        if xs_no_counts.shape[1]:
             do_classification_simple(
                 xs_no_counts,
                 y,
@@ -1200,16 +1245,23 @@ if __name__ == "__main__":
                 replication_unit=arguments.replication_unit,
                 learner=arguments.learner,
                 progress_phase_index=3,
+                progress_phase_total=total_phases,
+                tabicl_features=tabicl_no_counts,
+                tabicl_svd=arguments.tabicl_svd,
             )
+        else:
+            logger.warning("Skipping benchmark without count features: no feature columns remain")
+
+        if not tabicl_only:
             do_classification_rfe(xs, y, file, replication_unit=arguments.replication_unit, report_progress=True)
 
         output_dir = os.path.join(os.path.dirname(file), "visualizations")
-        report_total = 3 if tabicl_only else 4
+        report_total = 4
         report_index = 0
         emit_pipeline_progress("Write training outputs", total_phases, total_phases, report_index, report_total, "Writing confusion matrix")
         write_confusion_matrices(os.path.join(os.path.dirname(file), "classification_all.tsv"), output_dir)
         report_index += 1
-        if not tabicl_only:
+        if xs_no_counts.shape[1]:
             emit_pipeline_progress(
                 "Write training outputs",
                 total_phases,
@@ -1229,10 +1281,11 @@ if __name__ == "__main__":
             emit_pipeline_progress(
                 "Write training outputs", total_phases, total_phases, report_index + 1, report_total, "Writing feature boxplots"
             )
-            write_feature_boxplots(file, rankings_file, output_dir)
+            write_feature_boxplots(file, rankings_file, output_dir, top_n=arguments.top_features)
         emit_pipeline_progress(
             "Write training outputs", total_phases, total_phases, report_total, report_total, "Training outputs complete"
         )
 
-# Ref run
-# conda activate imagine; python feature_ranking_lite.py --files ../results_30_12_2023_2/data.tsv --fout ../benchmark
+
+if __name__ == "__main__":
+    main()
