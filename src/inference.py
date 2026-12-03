@@ -20,8 +20,12 @@ import pandas as pd
 
 try:
     from input_validation import read_feature_table, validate_feature_table, write_json_report
+    from tabicl_learner import LEARNER as TABICL
+    from tabicl_learner import fill_missing, numeric_features
 except ImportError:  # Package import from the repository root.
     from .input_validation import read_feature_table, validate_feature_table, write_json_report
+    from .tabicl_learner import LEARNER as TABICL
+    from .tabicl_learner import fill_missing, numeric_features
 
 try:
     import shap
@@ -286,6 +290,7 @@ def run_inference(models, metadata, features_file, output_dir, generate_explanat
         try:
             # Get metadata for this model
             meta = metadata.get(model_name, {})
+            tabicl = meta.get("model_name", model_name) == TABICL
 
             # Prepare features (align with training features if metadata available)
             X = data.copy()
@@ -312,31 +317,34 @@ def run_inference(models, metadata, features_file, output_dir, generate_explanat
                 X = X[training_features]
                 logger.info(f"Final feature shape for {model_name}: {X.shape}")
 
-            # Handle NaN and infinity values before converting to numpy array (same as during training)
-            # Following the same pattern as in feature_ranking_lite.py
-            for col in X.columns:
-                if X[col].dtype in ["float64", "float32", "int64", "int32"]:
-                    # Replace inf with max + 3.14, then NaN with -666 (same as training)
-                    max_val = X[col].replace([np.inf, -np.inf], np.nan).max()
-                    if pd.isna(max_val):  # All values are NaN or inf
-                        X[col] = X[col].replace([np.inf, -np.inf], np.nan).fillna(-666)
+            if tabicl:
+                X_values = fill_missing(numeric_features(X))
+            else:
+                # Handle NaN and infinity values before converting to numpy array (same as during training)
+                # Following the same pattern as in feature_ranking_lite.py
+                for col in X.columns:
+                    if X[col].dtype in ["float64", "float32", "int64", "int32"]:
+                        # Replace inf with max + 3.14, then NaN with -666 (same as training)
+                        max_val = X[col].replace([np.inf, -np.inf], np.nan).max()
+                        if pd.isna(max_val):  # All values are NaN or inf
+                            X[col] = X[col].replace([np.inf, -np.inf], np.nan).fillna(-666)
+                        else:
+                            X[col] = X[col].replace([np.inf, -np.inf], [max_val + 3.14, -666]).fillna(-666)
                     else:
-                        X[col] = X[col].replace([np.inf, -np.inf], [max_val + 3.14, -666]).fillna(-666)
-                else:
-                    # For non-numeric columns, replace NaN with "missing"
-                    X[col] = X[col].fillna("missing")
+                        # For non-numeric columns, replace NaN with "missing"
+                        X[col] = X[col].fillna("missing")
 
-            # Convert to numpy array
-            X_values = X.values
-            logger.info(f"X_values shape before preprocessing: {X_values.shape}")
+                # Convert to numpy array
+                X_values = X.values
+                logger.info(f"X_values shape before preprocessing: {X_values.shape}")
 
-            # Final check for any remaining NaN or infinity values
-            if np.isnan(X_values).any() or np.isinf(X_values).any():
-                nan_count = np.isnan(X_values).sum()
-                inf_count = np.isinf(X_values).sum()
-                if nan_count > 0 or inf_count > 0:
-                    logger.warning(f"Found {nan_count} NaN values and {inf_count} infinity values after preprocessing - cleaning up")
-                    X_values = np.nan_to_num(X_values, nan=-666.0, posinf=1000.0, neginf=-1000.0)
+                # Final check for any remaining NaN or infinity values
+                if np.isnan(X_values).any() or np.isinf(X_values).any():
+                    nan_count = np.isnan(X_values).sum()
+                    inf_count = np.isinf(X_values).sum()
+                    if nan_count > 0 or inf_count > 0:
+                        logger.warning(f"Found {nan_count} NaN values and {inf_count} infinity values after preprocessing - cleaning up")
+                        X_values = np.nan_to_num(X_values, nan=-666.0, posinf=1000.0, neginf=-1000.0)
 
             # Apply same preprocessing as during training
             # Note: Feature thresholding should have been applied during training before SVD
@@ -381,10 +389,12 @@ def run_inference(models, metadata, features_file, output_dir, generate_explanat
 
             # Make predictions
             try:
-                predictions = model.predict(X_values)
-                probabilities = None
-                if hasattr(model, "predict_proba"):
+                if tabicl:
                     probabilities = model.predict_proba(X_values)
+                    predictions = model.classes_[probabilities.argmax(axis=1)]
+                else:
+                    predictions = model.predict(X_values)
+                    probabilities = model.predict_proba(X_values) if hasattr(model, "predict_proba") else None
 
                 # Convert predictions back to original labels if mapping available
                 if "target_mapping" in meta:
@@ -491,6 +501,10 @@ def generate_shap_explanations(models, metadata, all_predictions, output_dir):
     for model_name, model in models.items():
         if model_name not in all_predictions:
             logger.warning(f"Skipping SHAP for {model_name} - no predictions available")
+            continue
+
+        if metadata.get(model_name, {}).get("model_name", model_name) == TABICL:
+            logger.info("Skipping automatic SHAP for TabICLv2")
             continue
 
         try:
@@ -793,6 +807,8 @@ def main():
         logger.info("Running inference...")
         num_models = run_inference(models, metadata, features_file, args.output_dir)
 
+        if not num_models:
+            raise RuntimeError("Inference produced no predictions. Check the preceding model errors.")
         logger.info(f"Inference completed successfully using {num_models} models")
 
     except Exception:

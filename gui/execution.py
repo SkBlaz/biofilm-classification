@@ -112,10 +112,12 @@ def unique_upload_path(directory: Path, filename: str) -> Path:
 
 def execution_environment(config: dict) -> dict[str, str]:
     environment = os.environ.copy()
+    environment.setdefault("MPLCONFIGDIR", str(Path(config["inference_work_dir"]).parent / "matplotlib"))
     environment.update(
         {
             "PYTHONPATH": os.pathsep.join((str(ROOT), str(SRC_DIR))),
             "MPLBACKEND": "Agg",
+            "MICROICS_DATA_ROOT": str(DATA_ROOT),
             "IMAGINE_IMAGES": config["training_images"],
             "IMAGINE_RESULTS": config["results_dir"],
             "IMAGINE_INFERENCE_INPUTS": config["inference_images"],
@@ -226,6 +228,8 @@ def build_execution_steps(config: dict) -> list[ExecutionStep]:
             "--fout",
             str(results / "ranking.out"),
             "--save_models",
+            "--top-features",
+            top_features,
             "--learner",
             config["learner"],
             "--correlation-threshold",
@@ -235,6 +239,8 @@ def build_execution_steps(config: dict) -> list[ExecutionStep]:
             learner_args.extend(["--replication_unit", config["replication_unit"]])
         if config["all_learners"]:
             learner_args.append("--all_learners")
+        if config.get("tabicl_svd"):
+            learner_args.append("--tabicl-svd")
         steps.append(ExecutionStep("models", "Train and benchmark models", (tuple(learner_args),)))
         steps.append(
             ExecutionStep(

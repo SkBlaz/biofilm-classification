@@ -22,6 +22,14 @@ COPY src/requirements.docker.txt /tmp/requirements.docker.txt
 RUN python -m pip install --no-cache-dir --upgrade pip \
     && python -m pip install --no-cache-dir -r /tmp/requirements.docker.txt
 
+ARG MICROICS_WITH_TABICL=1
+RUN if [ "$MICROICS_WITH_TABICL" = 1 ]; then \
+        python -m pip install --no-cache-dir --index-url https://download.pytorch.org/whl/cpu torch==2.5.1 \
+        && python -m pip install --no-cache-dir tabicl==2.2.0; \
+    fi
+
+ENV NUMBA_CACHE_DIR=/tmp/microics-numba
+
 COPY . /opt/microics
 
 # Copy test datafiles to src directory for CI compatibility

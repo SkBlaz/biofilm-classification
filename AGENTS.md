@@ -45,6 +45,7 @@ Notes:
 - Train models defaults to the published ordinary stratified CV protocol. An optional replication unit (`date`, `well`, or `position`) enables grouped outer evaluation, nested tuning, and ablation; grouped input must pass feasibility checks using the training labels and parseable sample names. Saved model metadata and the job summary record the selected protocol.
 - Serial-threshold ML biomass features are per-slice `LayerArea_um2Thr*` (foreground pixels times `dx * dy`) and normalized percentages, aggregated across slices; whole-stack `BioVolumeThr*` is removed. Do not export the redundant `BiofilmExtentHeight_um`, `MeanThickness_COMSTAT_um`, `VerticalFillRatio`, or `FilledThicknessMean_um` features.
 - Result ZIP downloads stream directly to the HTTP response with ZIP64 support; never stage full download archives in job work directories. Unix launcher and GUI Compose bind `.microics-data/` to `/data`; RUN.md includes Windows Desktop mounts, existing-data recovery, and scoped Docker cleanup. Downloads retain original jobs. New job and the first run after a page reload offer selective, explicitly confirmed job cleanup; no jobs are preselected, and active jobs/current run inputs and models are protected. Job sizes are calculated only for the cleanup listing, never during state polling. Linux bind mounts must run as the host user/group (Unix launcher does this; Compose accepts MICROICS_UID/MICROICS_GID) so saved jobs remain removable by the host user.
+- TabICLv2 runs on its own or in All learners, with all-column and no-counts reports on matching CV folds. Optional SVD adds benchmark comparisons. Checkpoint or runtime unavailability is logged in All learners. The GUI Docker image fetches its pinned public checkpoint into `/data/cache/tabicl`. Saved model files contain labelled reference measurements. The Top features setting controls ranked feature-value boxplots.
 - Tests import modules from `src`, so keep `PYTHONPATH=src`.
 - CI runs Ruff checks and format checks on `main`/`master` pushes and PRs. The Feature Generation workflow also runs the complete unit suite in the built Docker runtime.
 
@@ -74,6 +75,8 @@ Keep newest entry at the top.
 
 | Date (UTC) | Bot/Agent | PR/Commit | AGENTS.md update summary |
 |---|---|---|---|
+| 2026-12-03 | Codex | PR #100 | Included TabICLv2 in All learners and no-counts reports, added optional TabICLv2 SVD, and connected Top features to training plots. |
+| 2026-12-01 | Codex | current change | Added opt-in CPU TabICLv2 over standard feature tables with automatic checkpoint caching and ordinary model exports. |
 | 2026-10-29 | Copilot | current change | Preflight accepts both replication-option spellings used by the CLI and shell pipeline; grouped feasibility checks remain enforced. |
 | 2026-10-29 | Codex | current change | Restored optional grouped cross-validation by date, well, or imaging position while preserving published stratified CV as the default. |
 | 2026-10-28 | Codex | current change | Fixed ZIP downloads with direct streaming; added confirmed selective job cleanup, host-owned bind mounts, recovery guidance, and scoped Docker image/cache cleanup. |
